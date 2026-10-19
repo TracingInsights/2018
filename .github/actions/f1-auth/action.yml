@@ -1,0 +1,52 @@
+name: F1 TV authentication for FastF1
+description: >
+  Makes a valid F1 TV subscription token available to FastF1 (>= 3.9.0a0),
+  which the F1 live timing archive requires since October 2026
+  (https://github.com/theOehrly/Fast-F1/issues/978). Must run after FastF1 is
+  installed. The token is stored where FastF1 looks for it
+  (~/.local/share/fastf1/f1auth_token.json) and is never printed.
+inputs:
+  token-json:
+    description: >
+      Contents of a local ~/.local/share/fastf1/f1auth_token.json (repository
+      secret F1AUTH_TOKEN_JSON). Tokens are short-lived, so also set
+      username/password for unattended runs.
+    required: false
+    default: ''
+  username:
+    description: F1 account e-mail (repository secret F1_USERNAME)
+    required: false
+    default: ''
+  password:
+    description: F1 account password (repository secret F1_PASSWORD)
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Restore or renew F1 TV token
+      shell: bash
+      env:
+        TOKEN_JSON: ${{ inputs.token-json }}
+        F1_USERNAME: ${{ inputs.username }}
+        F1_PASSWORD: ${{ inputs.password }}
+      run: |
+        set -euo pipefail
+        token_dir="$HOME/.local/share/fastf1"
+        mkdir -p "$token_dir"
+        if [ -n "$TOKEN_JSON" ]; then
+          (umask 077; printf '%s' "$TOKEN_JSON" > "$token_dir/f1auth_token.json")
+        fi
+
+        status=$(python -m fastf1 auth f1tv --status || true)
+        if ! grep -q "Expires" <<<"$status"; then
+          if [ -n "$F1_USERNAME" ] && [ -n "$F1_PASSWORD" ]; then
+            echo "Stored token missing or expired; signing in with F1 account."
+            python -m fastf1 auth f1tv --authenticate --method password
+          else
+            echo "::error::No valid F1 TV token. Set the F1AUTH_TOKEN_JSON secret, or F1_USERNAME and F1_PASSWORD."
+            exit 1
+          fi
+        fi
+        # Prints expiry and subscription tier only, never the token itself.
+        python -m fastf1 auth f1tv --status

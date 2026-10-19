@@ -19,6 +19,13 @@ jobs:
           python-version: '3.10'
       - name: Install requirements
         run: pip install -r requirements.txt
+
+      - name: Authenticate FastF1 with F1 TV
+        uses: ./.github/actions/f1-auth
+        with:
+          token-json: ${{ secrets.F1AUTH_TOKEN_JSON }}
+          username: ${{ secrets.F1_USERNAME }}
+          password: ${{ secrets.F1_PASSWORD }}
       - name: Run top_speeds
         run: python top_speeds.py run-all
       - name: Commit changes

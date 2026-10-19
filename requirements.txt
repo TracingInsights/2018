@@ -1,3 +1,8 @@
-fastf1
+# 3.9.0a0 is the first FastF1 release that can authenticate against the F1
+# live timing archive, which requires an F1 TV token since October 2026
+# (https://github.com/theOehrly/Fast-F1/issues/978). It is a pre-release, so
+# it must be pinned explicitly; move to 3.9.x once a stable version is out.
+fastf1==3.9.0a0
 orjson
 psutil
+requests

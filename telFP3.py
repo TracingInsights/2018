@@ -23,6 +23,8 @@ import pandas as pd
 import psutil
 import requests
 
+import utils
+
 # ---------------------------------------------------------------------------
 # Constants & Configuration
 # ---------------------------------------------------------------------------
@@ -477,6 +479,37 @@ def _process_telemetry_to_dict(telemetry: pd.DataFrame, data_key: str) -> dict:
     }
 
 
+def _lap_telemetry(lap) -> pd.DataFrame:
+    """Merged car + position telemetry for a lap.
+
+    A few 2018 sessions only have the car data feed in the F1 archive
+    (Position.z.jsonStream is missing or holds no samples for the lap, e.g.
+    Australian GP Practice 1, Practice 2 and Race). For those, the car
+    channels are returned with X/Y/Z left empty, so acc_y/acc_z (which need
+    the track position) are "None" as well.
+    """
+    try:
+        return lap.get_telemetry()
+    except Exception:
+        car_data = lap.get_car_data(interpolate_edges=True)
+        try:
+            has_pos = not lap.get_pos_data().empty
+        except KeyError:  # driver has no position feed at all
+            has_pos = False
+        if car_data.empty or has_pos:
+            raise
+    telemetry = car_data.add_distance().add_relative_distance()
+    try:
+        telemetry = telemetry.add_driver_ahead()
+    except Exception:
+        # fails on out/in laps without position data; the DriverAhead
+        # columns are then written as "None"
+        pass
+    for column in ("X", "Y", "Z"):
+        telemetry[column] = np.nan
+    return telemetry
+
+
 def check_memory_usage(threshold_percent=80, session_cache=None, circuit_cache=None):
     process = psutil.Process(os.getpid())
     memory_info = process.memory_info()
@@ -691,85 +724,27 @@ class SeasonSessionExtractor:
     def get_circuit_info(
         self, event_name: str, session_name: str
     ) -> Optional[Dict]:
+        """corners.json payload: corner geometry, the circuit's section
+        breakdown and MultiViewer circuit details (see utils.session_corner_info)."""
         cache_key = f"{self.year}-{event_name}-{session_name}"
         if cache_key in self._circuit_cache:
             return self._circuit_cache[cache_key]
 
         try:
             f1session = self.get_session(event_name, session_name)
-            circuit_key = f1session.session_info["Meeting"]["Circuit"]["Key"]
-
-            try:
-                circuit_info = f1session.get_circuit_info()
-                corners = circuit_info.corners
-                result = {
-                    "CornerNumber": _series_to_json_list(corners["Number"]),
-                    "X": _series_to_json_list(corners["X"]),
-                    "Y": _series_to_json_list(corners["Y"]),
-                    "Angle": _series_to_json_list(corners["Angle"]),
-                    "Distance": _series_to_json_list(corners["Distance"]),
-                    "Rotation": _scalar_to_json_primitive_or_none(circuit_info.rotation),
-                }
-                self._circuit_cache[cache_key] = result
-                return result
-            except (AttributeError, KeyError):
-                circuit_df, rotation = self._get_circuit_info_from_api(circuit_key)
-                if circuit_df is not None:
-                    result = {
-                        "CornerNumber": _series_to_json_list(circuit_df["Number"]),
-                        "X": _series_to_json_list(circuit_df["X"]),
-                        "Y": _series_to_json_list(circuit_df["Y"]),
-                        "Angle": _series_to_json_list(circuit_df["Angle"]),
-                        "Distance": _series_to_json_list(circuit_df["Distance"] / 10),
-                        "Rotation": _scalar_to_json_primitive_or_none(rotation),
-                    }
-                    self._circuit_cache[cache_key] = result
-                    return result
-
-            logger.warning(
-                f"Could not get corner data for {event_name} {session_name}"
-            )
-            return None
+            result = utils.session_corner_info(f1session, event_name)
+            if result is None:
+                logger.warning(
+                    f"Could not get corner data for {event_name} {session_name}"
+                )
+                return None
+            self._circuit_cache[cache_key] = result
+            return result
         except Exception as e:
             logger.error(
                 f"Error getting circuit info for {event_name} {session_name}: {e}"
             )
             return None
-
-    def _get_circuit_info_from_api(
-        self, circuit_key: int
-    ) -> Tuple[Optional[pd.DataFrame], float]:
-        url = f"{PROTO}://{HOST}/api/v1/circuits/{circuit_key}/{self.year}"
-        try:
-            response = requests.get(url, headers=HEADERS)
-            if response.status_code != 200:
-                logger.debug(f"[{response.status_code}] {response.content.decode()}")
-                return None, 0.0
-
-            data = response.json()
-            rotation = float(data.get("rotation", 0.0))
-
-            rows = [
-                (
-                    float(e.get("trackPosition", {}).get("x", 0.0)),
-                    float(e.get("trackPosition", {}).get("y", 0.0)),
-                    int(e.get("number", 0)),
-                    str(e.get("letter", "")),
-                    float(e.get("angle", 0.0)),
-                    float(e.get("length", 0.0)),
-                )
-                for e in data["corners"]
-            ]
-
-            return (
-                pd.DataFrame(
-                    rows, columns=["X", "Y", "Number", "Letter", "Angle", "Distance"]
-                ),
-                rotation,
-            )
-        except Exception as e:
-            logger.error(f"Error fetching circuit data from API: {e}")
-            return None, 0.0
 
     def _process_single_lap(
         self,
@@ -789,7 +764,7 @@ class SeasonSessionExtractor:
                 )
                 return False
 
-            telemetry = selected.get_telemetry()
+            telemetry = _lap_telemetry(selected)
             data_key = f"{self.year}-{event_name}-{session_name}-{driver}-{lap_number}"
             tel_data = _process_telemetry_to_dict(telemetry, data_key)
             _write_json(file_path, tel_data)
@@ -1015,4 +990,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main()

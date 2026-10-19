@@ -1,140 +1,81 @@
-import fastf1
+"""
+Corner / circuit data extraction (corners.json)
+===============================================
+Regenerates ``{event}/{session}/corners.json`` for 2018 sessions in the same
+column format as the 2023+ repositories:
+
+- corner geometry (number, X/Y, angle, distance from the fastest lap)
+- the circuit's section breakdown from ``sections/<circuit>.json``
+  (Straight / Low / Medium / High, see utils.EVENT_SECTIONS_FILE)
+- MultiViewer circuit details: corner letters/labels, marshal lights and
+  sectors, pit-lane time loss, track outline, layout reference lap, ...
+
+All the logic lives in ``utils.session_corner_info``, which the per-session
+telemetry scripts (telFP1.py ... telR.py) use as well.
+
+Usage:
+    python corners.py                        # every 2018 session
+    python corners.py "Monaco Grand Prix"    # one or more events
+"""
+
+import logging
 import os
-import json
+import sys
+
+import fastf1
+import orjson
+
 import utils
 
 YEAR = 2018
 
-events = [
-            'Bahrain Grand Prix', 
-           'Chinese Grand Prix', 
-          'Azerbaijan Grand Prix',
-          'Spanish Grand Prix', 
-          'Monaco Grand Prix',
-          'Canadian Grand Prix',
-          'French Grand Prix',
-          'Austrian Grand Prix', 
-          'British Grand Prix', 
-          'German Grand Prix', 'Hungarian Grand Prix', 
-    'Belgian Grand Prix', 'Italian Grand Prix',
-          'Singapore Grand Prix', 
-   
-    'Mexican Grand Prix', 'Brazilian Grand Prix', 'Abu Dhabi Grand Prix',
-     'Russian Grand Prix', 'Japanese Grand Prix', 'United States Grand Prix',
-         ]
-         
-# sessions = [
-#     "Practice 1",
-#       "Practice 2",
-#       "Practice 3",
-#       # "Qualifying",
-#       # "Race",
-# ]
-
-def sessions_available(year: int, event: str | int) -> any:
-    # get sessions available for a given year and event
-    event = str(event)
-    data = utils.LatestData(year)
-    sessions = data.get_sessions(event)
-    return sessions
-
-import fastf1
-import os
-import json
-import pandas as pd
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logging.getLogger("fastf1").setLevel(logging.WARNING)
+logger = logging.getLogger("corners")
 
 
+def write_session_corners(event_name: str, session_name: str) -> bool:
+    session = fastf1.get_session(YEAR, event_name, session_name)
+    session.load(laps=True, telemetry=True, weather=False, messages=False)
+    corner_info = utils.session_corner_info(session, event_name)
+    if corner_info is None:
+        logger.warning(f"No corner data for {event_name} {session_name}")
+        return False
 
-from fastf1.req import Cache
+    out_dir = f"{event_name}/{session_name}"
+    os.makedirs(out_dir, exist_ok=True)
+    with open(f"{out_dir}/corners.json", "wb") as f:
+        f.write(orjson.dumps(corner_info, option=orjson.OPT_SERIALIZE_NUMPY))
 
-PROTO = "https"
-HOST = "api.multiviewer.app"
-HEADERS = {'User-Agent': f'FastF1/'}
-
-
-def _make_url(path: str):
-    return f"{PROTO}://{HOST}{path}"
-
-
-def get_circuit(*, year: int, circuit_key: int) :
-    """:meta private:
-    Request circuit data from the MultiViewer API and return the JSON
-    response."""
-    url = _make_url(f"/api/v1/circuits/{circuit_key}/{year}")
-    response = Cache.requests_get(url, headers=HEADERS)
-    if response.status_code != 200:
-        _logger.debug(f"[{response.status_code}] {response.content.decode()}")
-        return None
-
-    try:
-        return response.json()
-    except requests.exceptions.JSONDecodeError:
-        return None
+    sections = len(corner_info.get("SectionType") or [])
+    logger.info(
+        f"{out_dir}/corners.json: {len(corner_info['CornerNumber'])} corners, "
+        f"{sections} sections, layout year {corner_info.get('LayoutYear')}"
+    )
+    return True
 
 
-def get_circuit_info(*, year: int, circuit_key: int):
-    """:meta private:
-    Load circuit information from the MultiViewer API and convert it into
-    as :class:``SessionInfo`` object.
+def main() -> int:
+    os.makedirs("cache", exist_ok=True)
+    fastf1.Cache.enable_cache("cache")
 
-    Args:
-        year: The championship year
-        circuit_key: The unique circuit key (defined by the F1 livetiming API)
-    """
-    data = get_circuit(year=year, circuit_key=circuit_key)
+    events = [e for e in sys.argv[1:] if e != "run-all"] or list(
+        reversed(utils.get_events(YEAR))
+    )
+    failures = 0
+    for event_name in events:
+        for session_name in utils.get_sessions(YEAR, event_name):
+            try:
+                if not write_session_corners(event_name, session_name):
+                    failures += 1
+            except Exception as e:
+                logger.error(f"Failed {event_name} {session_name}: {e}")
+                failures += 1
+    return 1 if failures else 0
 
-    if not data:
-        _logger.warning("Failed to load circuit info")
-        return None
 
-    ret = list()
-    for cat in ('corners', 'marshalLights', 'marshalSectors'):
-        rows = list()
-        for entry in data[cat]:
-            rows.append((
-                float(entry.get('trackPosition', {}).get('x', 0.0)),
-                float(entry.get('trackPosition', {}).get('y', 0.0)),
-                int(entry.get('number', 0)),
-                str(entry.get('letter', "")),
-                float(entry.get('angle', 0.0)),
-                float(entry.get('length',0.0))
-            ))
-        ret.append(
-            pd.DataFrame(
-                rows,
-                columns=['X', 'Y', 'Number', 'Letter', 'Angle', 'Distance']
-            )
-        )
-
-    rotation = float(data.get('rotation', 0.0))
-
-    circuit_info =  ret[0]
-        
-
-    return circuit_info
-
-for event in events:
-    sessions = utils.get_sessions(YEAR, event)
-    for session in sessions:
-        f1session = fastf1.get_session(YEAR, event, session)
-        f1session.load()
-        circuit_key = f1session.session_info['Meeting']['Circuit']['Key']
-        circuit_info = get_circuit_info(year=YEAR,
-                                        circuit_key=circuit_key)
-        corner_info ={
-            "CornerNumber": circuit_info['Number'].tolist(),
-            "X": circuit_info['X'].tolist(),
-            "Y": circuit_info['Y'].tolist(),
-            "Angle": circuit_info['Angle'].tolist(),
-            "Distance": (circuit_info['Distance']/10).tolist(),
-        }
-
-        driver_folder = f"{event}/{session}"
-        file_path = f"{event}/{session}/corners.json"
-        if not os.path.exists(driver_folder):
-            os.makedirs(driver_folder)
-        # Save the dictionary to a JSON file
-        with open(file_path, "w") as json_file:
-            json.dump(corner_info, json_file)
-
-        
+if __name__ == "__main__":
+    raise SystemExit(main())

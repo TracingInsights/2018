@@ -1,0 +1,337 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://tracinginsights.com/schemas/telemetry.schema.json",
+  "title": "Per-Lap Telemetry",
+  "description": "JSON Schema for a single lap's telemetry data produced by the telemetry scripts (telFP1.py … telR.py). Each file is named {lap}_tel.json and contains high-frequency car data sampled at ~3.7 Hz. Missing samples are written as the string \"None\" (e.g. x/y/z, acc_y and acc_z for the Australian GP Practice 1, Practice 2 and Race laps, whose position feed is missing from the F1 archive).",
+  "type": "object",
+  "required": [
+    "tel"
+  ],
+  "properties": {
+    "tel": {
+      "type": "object",
+      "required": [
+        "time",
+        "rpm",
+        "speed",
+        "gear",
+        "throttle",
+        "brake",
+        "drs",
+        "distance",
+        "rel_distance",
+        "DriverAhead",
+        "DistanceToDriverAhead",
+        "acc_x",
+        "acc_y",
+        "acc_z",
+        "x",
+        "y",
+        "z",
+        "dataKey"
+      ],
+      "properties": {
+        "time": {
+          "description": "Time in seconds relative to the start of the lap.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "rpm": {
+          "description": "Engine revolutions per minute.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "speed": {
+          "description": "Car speed in km/h.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "gear": {
+          "description": "Current gear (1-8; 0 = neutral). A few samples in the source data hold glitch values above 8.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "throttle": {
+          "description": "Throttle position as a percentage. Values are typically 0-100 but may occasionally exceed 100 due to interpolation or raw sensor values.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "brake": {
+          "description": "Brake application state. 0 = not braking, 1 = braking.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "drs": {
+          "description": "Drag Reduction System state. 0 = closed, 1 = open.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "enum": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "distance": {
+          "description": "Distance travelled since the start of the lap in metres.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "rel_distance": {
+          "description": "Normalized distance along the lap (0.0 = first sample, 1.0 = last sample). Tiny negative values may occur due to floating-point interpolation.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": -0.001,
+                "maximum": 1.001
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "DriverAhead": {
+          "description": "Car number of the driver directly ahead, or 'None' if unavailable.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "DistanceToDriverAhead": {
+          "description": "Distance to the car ahead in metres, or 'None' if unavailable.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "acc_x": {
+          "description": "Computed longitudinal acceleration in m/s².",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "acc_y": {
+          "description": "Computed lateral acceleration in m/s².",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "acc_z": {
+          "description": "Computed vertical acceleration in m/s².",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "x": {
+          "description": "X coordinate in metres (horizontal track position).",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "y": {
+          "description": "Y coordinate in metres (horizontal track position).",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "z": {
+          "description": "Z coordinate in metres (vertical track position / elevation).",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "None"
+                ]
+              }
+            ]
+          }
+        },
+        "dataKey": {
+          "description": "Unique identifier linking this telemetry to a specific year, event, session, driver and lap. Format: {Year}-{EventName}-{Session}-{Driver}-{LapNumber}",
+          "type": "string",
+          "examples": [
+            "2018-Belgian Grand Prix-Race-HAM-9"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

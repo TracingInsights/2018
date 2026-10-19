@@ -1,37 +1,78 @@
 name: genCorners
 
-on: 
+on:
   workflow_dispatch:
+    inputs:
+      events:
+        description: Event names separated by commas (empty = every 2018 event)
+        type: string
+        default: ''
 
 env:
   ACTIONS_ALLOW_UNSECURE_COMMANDS: true
 
 jobs:
-  scrape-latest:
+  extract-corners:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v3
-      - name: Set up Python
-        uses: actions/setup-python@v2.0.0
+      - name: Checkout repository (scripts only)
+        uses: actions/checkout@v6
         with:
-          python-version: '3.10'
-      - name: Install requirements
-        run: pip install -r requirements.txt
-      - name: Run Corners
-        run: python corners.py run-all
-      - name: Commit changes
+          fetch-depth: 1
+          sparse-checkout: |
+            cache/temp.txt
+            requirements.txt
+            .github/actions/f1-auth
+            corners.py
+            utils.py
+            sections/
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Install dependencies with uv
         run: |
-          git config --local user.name github-actions
-          git config --local user.email "action@github.com"
-          git pull origin main
-          git add .
-          if [[ "$(git status --porcelain)" != "" ]]; then
-              git commit -m "Update data" -a
-              git push -u origin main
-          fi
+          uv pip install --system -r requirements.txt
+
+      - name: Authenticate FastF1 with F1 TV
+        uses: ./.github/actions/f1-auth
+        with:
+          token-json: ${{ secrets.F1AUTH_TOKEN_JSON }}
+          username: ${{ secrets.F1_USERNAME }}
+          password: ${{ secrets.F1_PASSWORD }}
+
+      - name: Configure Git
+        run: |
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Generate corners.json
         env:
-          REPO_KEY: ${{secrets.GITHUB_TOKEN}}
-          username: github-actions   
-      
+          EVENTS: ${{ inputs.events }}
+        run: |
+          args=()
+          IFS=',' read -ra names <<< "$EVENTS"
+          for name in "${names[@]}"; do
+            name="$(echo "$name" | xargs)"
+            [ -n "$name" ] && args+=("$name")
+          done
+          python corners.py "${args[@]}"
+
+      - name: Commit and push changes
+        run: |
+          git config advice.updateSparsePath false
+          find . -type f -name "corners.json" -not -path "./.git/*" -exec git add --force --sparse {} +
+          if ! git diff --cached --quiet; then
+              git commit -m "Update corners.json"
+              git push origin main
+          else
+              echo "No changes to commit"
+          fi

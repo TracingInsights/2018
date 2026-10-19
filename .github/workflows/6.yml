@@ -21,8 +21,10 @@ jobs:
             cache/1.txt
             cache_preseason/1.txt
             requirements.txt
+            .github/actions/f1-auth
             telSQ.py            
             utils.py
+            sections/
           sparse-checkout-cone-mode: false    
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -38,6 +40,13 @@ jobs:
       - name: Install dependencies with uv
         run: |
           uv pip install --system -r requirements.txt
+
+      - name: Authenticate FastF1 with F1 TV
+        uses: ./.github/actions/f1-auth
+        with:
+          token-json: ${{ secrets.F1AUTH_TOKEN_JSON }}
+          username: ${{ secrets.F1_USERNAME }}
+          password: ${{ secrets.F1_PASSWORD }}
 
       - name: Configure Git
         run: |
